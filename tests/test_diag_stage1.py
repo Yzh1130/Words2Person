@@ -1154,8 +1154,14 @@ class Test6HandCraftedA6AndTextAttributeParser(unittest.TestCase):
         r = parse_caption_attributes(
             "An adult with no visible hair and is carrying a red bag near a curb."
         )
-        self.assertEqual(r["bag"], "hand_shoulder_bag")
+        self.assertIsNone(r["bag"])
         self.assertIsNone(r["hat"])
+
+        r_hb = parse_caption_attributes(
+            "An adult with no visible hair and is carrying a red handbag near a curb."
+        )
+        self.assertEqual(r_hb["bag"], "hand_shoulder_bag")
+        self.assertIsNone(r_hb["hat"])
 
         r2 = parse_caption_attributes(
             "A cyclist with no visible hat is wearing a green backpack."
@@ -1235,6 +1241,44 @@ class Test6HandCraftedA6AndTextAttributeParser(unittest.TestCase):
         ):
             parsed = parse_caption_attributes(text)
             self.assertIsNone(parsed["gender"], f"Expected None gender for: {text}")
+
+    def test_parser_unspecified_bag_type_and_capri_pants_leave_empty(self):
+        # 1) Generic bag/bags and positional bag mentions without an explicit type -> None
+        for text in (
+            "A commuter in a grey coat carries a dark bag near a crosswalk.",
+            "A shopper in a white jacket holds two small bags while walking.",
+            "A traveler wears a blue shirt with a black bag over the shoulder.",
+            "A student in a green hoodie carries a brown bag on the back.",
+            "A walker carries a dark bag, with no visible backpack.",
+        ):
+            parsed = parse_caption_attributes(text)
+            self.assertIsNone(parsed["bag"], f"Expected None bag for: {text}")
+
+        # 2) Explicit bag types keep hand_shoulder_bag; backpack + handheld bag keeps both_bags
+        for text in (
+            "A walker wears a grey jacket and carries a brown shoulder bag.",
+            "A shopper wears a blue coat and carries a black normal bag.",
+            "A commuter wears a white shirt and carries a red handbag.",
+        ):
+            parsed = parse_caption_attributes(text)
+            self.assertEqual(parsed["bag"], "hand_shoulder_bag", f"Unexpected bag for: {text}")
+
+        both = parse_caption_attributes(
+            "A traveler wears a black backpack and carries a small bag in the right hand."
+        )
+        self.assertEqual(both["bag"], "both_bags")
+
+        # 3) Capri pants and "shorts or capri pants" -> lower_type is None (lower_color preserved)
+        capri_only = parse_caption_attributes(
+            "A runner wears a white top, black capri pants, and grey sneakers."
+        )
+        self.assertIsNone(capri_only["lower_type"])
+        self.assertEqual(capri_only["lower_color"], "black")
+
+        capri_or_shorts = parse_caption_attributes(
+            "A walker wears a blue shirt and dark shorts or capri pants."
+        )
+        self.assertIsNone(capri_or_shorts["lower_type"])
 
     def test_no_bag_and_no_hat_excluded_from_mutual_exclusion(self):
         # 1) Vocabulary and ordering are strictly unchanged; parser still outputs no_bag / no_hat

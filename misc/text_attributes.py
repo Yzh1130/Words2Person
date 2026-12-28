@@ -585,7 +585,6 @@ LONG_PANTS_NOUNS = frozenset(
     {
         "pants",
         "long_pants_tok",
-        "capri_pants",
         "cargo_pants",
         "track_pants",
         "trousers",
@@ -975,9 +974,11 @@ def _parse_hat_and_bag(norm: str) -> Tuple[Optional[str], Optional[str]]:
         bag = "both_bags"
     elif has_backpack:
         bag = "backpack"
-    elif has_explicit_other_bag or has_generic_bag_pos:
+    elif has_explicit_other_bag:
         bag = "hand_shoulder_bag"
-    elif has_alt_only_bag_backpack:
+    elif has_generic_bag_pos or has_alt_only_bag_backpack:
+        # Generic bag/bags without an explicit bag type (including "bag on shoulder/back")
+        # must resolve directly to None and must not fall through to no_bag.
         bag = None
     elif has_explicit_no_bag and not has_uncertain_bag:
         bag = "no_bag"
@@ -1093,6 +1094,10 @@ def parse_caption_attributes(caption: str) -> Dict[str, Optional[str]]:
                 lower_types.append("skirt")
             elif tok in SHORTS_NOUNS:
                 lower_types.append("shorts")
+            elif tok == "capri_pants":
+                # Capri pants are mid-length; adding both candidates lets the conflict
+                # resolution rule produce None even for "shorts or capri pants".
+                lower_types.extend(("shorts", "long_pants"))
             elif tok in LONG_PANTS_NOUNS:
                 if "short" in mods:
                     lower_types.append("shorts")
