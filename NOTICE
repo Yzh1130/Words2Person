@@ -1,0 +1,41 @@
+NOTICE
+
+This repository (Words2Person) is derived from the following upstream sources:
+
+1. Original upstream repository:
+   - Repository : https://github.com/Flame-Chasers/TAG-PR
+   - Paper      : Xinyu Zhou, Yu Wu, Jiayao Ma, Wenhao Wang, Min Cao, Mang Ye,
+                  "Text-based Aerial-Ground Person Retrieval", AAAI 2026
+                  (https://arxiv.org/abs/2511.08369)
+   - Upstream commit : 07de19aff6919a8f0e4bd0302f18938142d40594 ("Release the Code")
+   - Upstream license statement:
+       The upstream README.md states that the project is released under the MIT License
+       and links to a LICENSE file. However, no LICENSE file is present in the upstream
+       repository tree (verified against both commit 07de19aff6919a8f0e4bd0302f18938142d40594
+       and the live GitHub repository root). No third-party copyright text or standalone
+       LICENSE file has been fabricated here.
+
+2. Intermediate fork:
+   - Repository : https://github.com/Yzh1130/TAG-PR-Reproduction
+   - Branch     : infra/exp-management
+   - Base commit: 1d8f5c37da6a9292d0ad1f9c6b1b357d74aa55fc
+
+3. Third-party attributions preserved in source file headers:
+   - model/CrossEmbeddingLayer_tse.py preserves original attribution comments to
+     https://github.com/QinYang79/RDE and https://github.com/woodfrog/vse_infty.
+   - text_utils/simple_tokenizer.py and text_utils/bpe_simple_vocab_16e6.txt.gz
+     originate from OpenAI CLIP / GPT-2 BPE tokenizer utilities carried by the upstream
+     TAG-PR repository.
+
+4. Major modifications introduced in this repository relative to base commit 1d8f5c37:
+   - Reproducible ID-based split specification (splits/split_ids.json) and SHA-256-verified
+     split materialization script (scripts/materialize_splits.py).
+   - Strict official test-set SHA-256 guard, person-ID split boundary guards,
+     --final_full_train guard, and checkpoint-bound --locked_config verification
+     (misc/split_guard.py, misc/data.py, main.py).
+   - Pairwise contrastive margin modes (A0-A8), row-wise balanced control, per-epoch
+     margin statistics, and strict pre-training attribute-table coverage validation
+     (misc/pair_margin.py, model/tbps_model_MoE.py).
+   - Structured English pedestrian text attribute parser (misc/text_attributes.py).
+   - Portable unit tests, CPU bfloat16 autocast compatibility, and new-instance runner
+     script (run_stage1_autodl.sh).
