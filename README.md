@@ -49,6 +49,20 @@ python scripts/materialize_splits.py \
 
 `materialize_splits.py` verifies both the official `train_reid.json` SHA-256 and all three output SHA-256 checksums, exiting with an error on any mismatch.
 
+### AERI-PEDES Split Materialization
+
+Reconstruct the five standardized AERI-PEDES JSON files (`aeri_fit_reid.json`, `aeri_dev_tune_reid.json`, `aeri_dev_decide_reid.json`, `aeri_train_full_reid.json`, `aeri_official_test_reid.json`) locally from official `train_caption.json`, `test_caption.json`, and `splits/aeri_split_ids.json`:
+
+```bash
+python scripts/materialize_aeri_splits.py \
+  --train_anno /path/to/datasets/AERI-PEDES/train_caption.json \
+  --test_anno /path/to/datasets/AERI-PEDES/test_caption.json \
+  --split_ids splits/aeri_split_ids.json \
+  --out_dir /path/to/aeri_splits
+```
+
+When running `main.py` on AERI-PEDES annotations, pass `--split_ids_file splits/aeri_split_ids.json` and set `--image_dir /path/to/datasets/AERI-PEDES`.
+
 ## Running Training & Evaluation
 
 ### Baseline Training (`A0`, evaluates `dev-tune` only)
@@ -152,6 +166,7 @@ To also run optional dataset materialization and ViT-B/16 mini end-to-end tests,
 
 ```bash
 export TAG_PEDES_DIR=/path/to/datasets/TAG-PEDES
+export AERI_PEDES_DIR=/path/to/datasets/AERI-PEDES
 export CLIP_VIT_B16_PATH=/path/to/checkpoints/ViT-B-16.pt
 python -m pytest tests/ -v
 ```

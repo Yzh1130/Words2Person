@@ -95,3 +95,4 @@ records/
 # Reproducible split manifest: ONLY splits/split_ids.json is tracked
 splits/*
 !splits/split_ids.json
+!splits/aeri_split_ids.json
