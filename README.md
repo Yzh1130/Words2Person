@@ -103,7 +103,7 @@ python main.py \
   --disable_moe
 ```
 
-### AutoDL Runner Script
+### AutoDL Runner Scripts
 
 `run_stage1_autodl.sh` provides three mutually exclusive subcommands (all paths overridable via environment variables):
 
@@ -111,6 +111,33 @@ python main.py \
 bash run_stage1_autodl.sh check      # Materialize splits, verify SHA-256 / GPU / env / disk, run fast tests
 bash run_stage1_autodl.sh sanity     # Deterministic argmax sanity check of a legacy checkpoint on official test
 bash run_stage1_autodl.sh train_a0   # Train A0 seed 0 on fit (evaluates dev-tune only)
+```
+
+`run_stage2_autodl.sh` wraps the frozen CLIP attribute probe and dev-tune top-1 error analysis scripts:
+
+```bash
+bash run_stage2_autodl.sh check      # Materialize splits, verify SHA-256 / GPU / env / disk, run stage-1 & stage-2 tests
+bash run_stage2_autodl.sh probe      # Run scripts/build_attribute_probe.py -> runs/stage2_probe
+bash run_stage2_autodl.sh errors     # Run scripts/analyze_top1_errors.py on *_diag_A0_seed{0,1,2} -> runs/stage2_errors
+```
+
+Standalone script invocations:
+
+```bash
+python scripts/build_attribute_probe.py \
+  --fit_anno /path/to/splits/fit_reid.json \
+  --dev_tune_anno /path/to/splits/dev_tune_reid.json \
+  --image_dir /path/to/datasets/TAG-PEDES \
+  --clip_checkpoint /path/to/checkpoints/ViT-B-16.pt \
+  --out_dir /path/to/runs/stage2_probe \
+  --seed 0 --batch_size 128 --num_workers 4
+
+python scripts/analyze_top1_errors.py \
+  --per_query_csv /path/to/seed0/per_query_dev_tune.csv /path/to/seed1/per_query_dev_tune.csv /path/to/seed2/per_query_dev_tune.csv \
+  --dev_tune_anno /path/to/splits/dev_tune_reid.json \
+  --attr_table /path/to/runs/stage2_probe/attr_table_dev_tune.json \
+  --out_dir /path/to/runs/stage2_errors \
+  --seed 0
 ```
 
 ## Running Tests
