@@ -99,6 +99,6 @@ distributed:
 anno_dir: '/path/to/datasets/TAG-PEDES'
 image_dir: '/path/to/datasets/TAG-PEDES'
 train_anno_file: '/path/to/splits/fit_reid.json'
-dev_tune_anno_file: '/path/to/splits/dev_tune_reid.json'
+dev_tune_anno_file: null
 dev_decide_anno_file: null
 eval_anno_file: null

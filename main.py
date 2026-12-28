@@ -2699,6 +2699,19 @@ def main(argv=None):
         )
     if (
         not args.eval_only
+        and not args.final_full_train
+        and not getattr(config, "dev_tune_anno_file", None)
+        and (
+            ("dev_tune_anno_file" in parse_config(args.config))
+            or args.train_anno_file is not None
+        )
+    ):
+        parser.error(
+            "normal training requires --dev_tune_anno_file (or config.dev_tune_anno_file); "
+            "pass --final_full_train only for post-lock full training on official train_reid.json"
+        )
+    if (
+        not args.eval_only
         and getattr(config.experiment, "margin_mode", "A0") in IMAGE_PROB_MARGIN_MODES
         and float(getattr(config.experiment, "margin_strength", 0.0)) > 0.0
         and not getattr(config.experiment, "margin_attr_table", None)

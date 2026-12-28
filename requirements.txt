@@ -1,16 +1,18 @@
-torch==1.13.0
-torchvision==0.14.0
-torchaudio==0.13.0
-
-timm==0.6.11
-wandb==0.13.5
-ftfy==6.1.1
-
-regex==2024.11.6
+# Python 3.10.12 / CUDA 12.8 (RTX 5090)
+# Step 1: Install PyTorch and torchvision from the official CUDA 12.8 wheel index:
+#   pip install torch==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cu128
+# Step 2: Install remaining dependencies:
+#   pip install -r requirements.txt
+--extra-index-url https://download.pytorch.org/whl/cu128
+torch==2.7.1+cu128
+torchvision==0.22.1+cu128
+numpy==1.26.4
+pillow==12.3.0
+scipy==1.15.3
+PyYAML==6.0.2
 easydict==1.13
-pyyaml==6.0.2
-
-textaugment
-ipdb
-torchmetrics
-matplotlib
+ftfy==6.1.1
+regex==2024.11.6
+einops==0.6.1
+tqdm
+pytest

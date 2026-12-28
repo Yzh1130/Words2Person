@@ -11,7 +11,7 @@ from torchvision import transforms
 # from eva_clip.factory import get_tokenizer
 
 from misc.caption_dataset import ps_train_dataset, ps_eval_dataset
-from misc.split_guard import DevDecideGuardError, check_annotation_file
+from misc.split_guard import DevDecideGuardError, SplitIDGuardError, check_annotation_file
 from misc.utils import is_using_distributed
 
 
@@ -166,6 +166,12 @@ def build_pedes_data(
     if final_full_train and (dev_tune_anno is not None or dev_decide_anno is not None):
         raise DevDecideGuardError(
             "BLOCKED: --final_full_train forbids passing dev_tune_anno_file or dev_decide_anno_file."
+        )
+    if not eval_only and not final_full_train and dev_tune_anno is None:
+        raise SplitIDGuardError(
+            "BLOCKED: normal training requires --dev_tune_anno_file (or config.dev_tune_anno_file); "
+            "silently skipping validation or falling back to test_reid.json is forbidden. "
+            "Pass --final_full_train only for post-lock full training on official train_reid.json."
         )
 
     split_hashes = {}

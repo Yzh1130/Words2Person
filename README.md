@@ -15,11 +15,22 @@ Training, evaluation, and reproducible split tooling for aerial-ground text-base
 
 ## Environment
 
-Recommended environment (single GPU, tested with CUDA 12.x / PyTorch 2.x):
+Tested environment (single GPU, RTX 5090 / CUDA 12.8):
 
-- Python 3.10+
-- PyTorch 2.x + torchvision
-- Additional packages: `pip install -r requirements.txt` (plus `PyYAML`, `easydict`, `ftfy`, `Pillow`, `numpy`, `scipy`, `tqdm`, `pytest`)
+- Python 3.10.12
+- PyTorch 2.7.1 + torchvision 0.22.1 (CUDA 12.8)
+
+### Installation (Two Steps)
+
+Install PyTorch and torchvision from the official CUDA 12.8 wheel index first, then install the remaining packages from `requirements.txt`:
+
+```bash
+# Step 1: Install CUDA 12.8 builds of torch and torchvision
+pip install torch==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cu128
+
+# Step 2: Install remaining project dependencies
+pip install -r requirements.txt
+```
 
 ## Data & Split Materialization
 

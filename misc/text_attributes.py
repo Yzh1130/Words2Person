@@ -89,6 +89,8 @@ NON_MUTEX_COLOR_PAIRS = frozenset(
 )
 
 # Non-color slot non-exclusive pairs (beyond identical values).
+# Note: "no_bag" and "no_hat" do NOT participate in mutual exclusion because
+# absence of mention or visual absence in text does not guarantee absence in images.
 NON_MUTEX_OTHER_PAIRS: Dict[str, frozenset] = {
     "upper_type": frozenset(
         frozenset(p) for p in [("sleeveless", "short_sleeve")]
@@ -96,9 +98,17 @@ NON_MUTEX_OTHER_PAIRS: Dict[str, frozenset] = {
     "lower_type": frozenset(),
     "bag": frozenset(
         frozenset(p)
-        for p in [("both_bags", "backpack"), ("both_bags", "hand_shoulder_bag")]
+        for p in [
+            ("both_bags", "backpack"),
+            ("both_bags", "hand_shoulder_bag"),
+            ("no_bag", "backpack"),
+            ("no_bag", "hand_shoulder_bag"),
+            ("no_bag", "both_bags"),
+        ]
     ),
-    "hat": frozenset(),
+    "hat": frozenset(
+        frozenset(p) for p in [("has_hat", "no_hat")]
+    ),
     "gender": frozenset(),
 }
 

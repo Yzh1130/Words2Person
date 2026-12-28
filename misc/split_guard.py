@@ -226,14 +226,28 @@ def extract_checkpoint_locked_metadata(resume_path) -> dict:
     train_epochs = ckpt.get("epoch")
     if train_epochs is None and sched is not None:
         train_epochs = _get(sched, "epoch")
-    if train_epochs is not None:
-        train_epochs = int(train_epochs)
+    if train_epochs is None or isinstance(train_epochs, bool):
+        raise LockedConfigValidationError(
+            f"Checkpoint {resolved} is missing required 'train_epochs' "
+            "(neither checkpoint['epoch'] nor config.schedule.epoch is set); "
+            "cannot verify locked_config for dev-decide evaluation"
+        )
+    train_epochs = int(train_epochs)
+    if train_epochs < 1:
+        raise LockedConfigValidationError(
+            f"Checkpoint {resolved} has invalid 'train_epochs': {train_epochs}"
+        )
 
     train_git_commit = ckpt.get("train_git_commit")
     if not train_git_commit:
         train_git_commit = _get(misc, "train_git_commit")
-    if isinstance(train_git_commit, str):
-        train_git_commit = train_git_commit.strip() or None
+    if not isinstance(train_git_commit, str) or not train_git_commit.strip():
+        raise LockedConfigValidationError(
+            f"Checkpoint {resolved} is missing required 'train_git_commit' "
+            "(neither checkpoint['train_git_commit'] nor config.misc.train_git_commit is set); "
+            "cannot verify locked_config for dev-decide evaluation"
+        )
+    train_git_commit = train_git_commit.strip()
 
     return {
         "checkpoint_path": str(resolved),
@@ -410,15 +424,20 @@ def validate_locked_config(
             f"locked_config checkpoint seed mismatch: "
             f"locked={matched_entry['seed']}, checkpoint={seed}"
         )
-    if train_epochs is not None and int(matched_entry["train_epochs"]) != int(train_epochs):
+    if train_epochs is None or isinstance(train_epochs, bool) or int(train_epochs) < 1:
+        raise LockedConfigValidationError(
+            "Checkpoint metadata is missing required 'train_epochs' for locked_config verification"
+        )
+    if not isinstance(train_git_commit, str) or not train_git_commit.strip():
+        raise LockedConfigValidationError(
+            "Checkpoint metadata is missing required 'train_git_commit' for locked_config verification"
+        )
+    if int(matched_entry["train_epochs"]) != int(train_epochs):
         raise LockedConfigValidationError(
             f"locked_config checkpoint train_epochs mismatch: "
             f"locked={matched_entry['train_epochs']}, checkpoint={train_epochs}"
         )
-    if (
-        train_git_commit is not None
-        and matched_entry["train_git_commit"].strip().lower() != train_git_commit.strip().lower()
-    ):
+    if matched_entry["train_git_commit"].strip().lower() != train_git_commit.strip().lower():
         raise LockedConfigValidationError(
             f"locked_config checkpoint train_git_commit mismatch: "
             f"locked={matched_entry['train_git_commit']!r}, checkpoint={train_git_commit!r}"

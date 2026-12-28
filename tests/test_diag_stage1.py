@@ -468,6 +468,58 @@ class Test1SplitIDGuardsAndMaterialize(unittest.TestCase):
                 "a219f8f42b821519ccfa31e495eeabfcb16337938337e69d06f3fe1f28d0e619",
             )
 
+    def test_final_full_train_passes_cli_validation_and_normal_train_missing_dev_tune_fails(self):
+        from misc.data import build_pedes_data
+        from misc.utils import parse_config
+
+        cfg_path = ROOT / "config" / "config_diag_autodl.yaml"
+        raw_cfg = parse_config(str(cfg_path))
+        self.assertIsNone(raw_cfg.dev_tune_anno_file)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp) / "runs"
+
+            # 1) --final_full_train with config_diag_autodl.yaml passes CLI validation cleanly
+            proc_full = subprocess.run(
+                [
+                    sys.executable, str(ROOT / "main.py"),
+                    "--config", str(cfg_path),
+                    "--exp_name", "dry_final_full_train",
+                    "--output_dir", str(out_dir),
+                    "--final_full_train",
+                    "--dry_run",
+                ],
+                cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
+            )
+            self.assertEqual(
+                proc_full.returncode, 0,
+                f"Expected --final_full_train --dry_run to succeed; STDERR:\n{proc_full.stderr}",
+            )
+
+            # 2) Normal training with config_diag_autodl.yaml (missing dev_tune_anno_file) MUST fail
+            proc_missing = subprocess.run(
+                [
+                    sys.executable, str(ROOT / "main.py"),
+                    "--config", str(cfg_path),
+                    "--exp_name", "dry_missing_dev_tune",
+                    "--output_dir", str(out_dir),
+                    "--dry_run",
+                ],
+                cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
+            )
+            self.assertNotEqual(proc_missing.returncode, 0)
+            self.assertIn("dev_tune_anno_file", proc_missing.stderr + proc_missing.stdout)
+
+            # 3) Direct build_pedes_data call without dev_tune during normal training MUST fail
+            raw_cfg.anno_dir = str(tmp)
+            raw_cfg.image_dir = str(tmp)
+            raw_cfg.train_anno_file = str(Path(tmp) / "dummy_train.json")
+            raw_cfg.dev_tune_anno_file = None
+            raw_cfg.dev_decide_anno_file = None
+            raw_cfg.eval_anno_file = None
+            with self.assertRaises(SplitIDGuardError):
+                build_pedes_data(raw_cfg, eval_only=False, final_full_train=False)
+
 
 class Test2LockedConfigCheckpointBinding(unittest.TestCase):
     def test_checkpoint_binding_seed_mismatch_unlisted_and_missing_config(self):
@@ -591,6 +643,113 @@ class Test2LockedConfigCheckpointBinding(unittest.TestCase):
                     train_git_commit=head,
                     repo_root=ROOT,
                 )
+
+    def test_missing_train_epochs_and_missing_train_git_commit_are_rejected(self):
+        head = current_git_commit(ROOT)
+        fit_sha = "1" * 64
+        tune_sha = "2" * 64
+        decide_sha = "3" * 64
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            # Case A: checkpoint missing train_epochs (neither epoch nor schedule.epoch)
+            ckpt_no_epochs = tmp_path / "ckpt_no_epochs.pth"
+            torch.save(
+                {
+                    "model": {},
+                    "config": {
+                        "misc": {"seed": 0, "train_git_commit": head},
+                        "schedule": {},
+                        "experiment": {
+                            "margin_mode": "A0",
+                            "margin_strength": 0.0,
+                            "margin_max": 0.0,
+                        },
+                    },
+                },
+                ckpt_no_epochs,
+            )
+            with self.assertRaises(LockedConfigValidationError) as ctx_ep:
+                extract_checkpoint_locked_metadata(ckpt_no_epochs)
+            self.assertIn("train_epochs", str(ctx_ep.exception))
+
+            # Case B: checkpoint missing train_git_commit (neither top-level nor config.misc.train_git_commit)
+            ckpt_no_commit = tmp_path / "ckpt_no_commit.pth"
+            torch.save(
+                {
+                    "model": {},
+                    "epoch": 10,
+                    "config": {
+                        "misc": {"seed": 0},
+                        "schedule": {"epoch": 10},
+                        "experiment": {
+                            "margin_mode": "A0",
+                            "margin_strength": 0.0,
+                            "margin_max": 0.0,
+                        },
+                    },
+                },
+                ckpt_no_commit,
+            )
+            with self.assertRaises(LockedConfigValidationError) as ctx_cm:
+                extract_checkpoint_locked_metadata(ckpt_no_commit)
+            self.assertIn("train_git_commit", str(ctx_cm.exception))
+
+            # Also verify validate_locked_config itself rejects None train_epochs or train_git_commit
+            dummy_sha = sha256_file(ckpt_no_epochs)
+            locked_path = tmp_path / "locked.json"
+            locked_path.write_text(
+                json.dumps(
+                    {
+                        "git_commit": head,
+                        "split_sha256": {
+                            "fit": fit_sha,
+                            "dev_tune": tune_sha,
+                            "dev_decide": decide_sha,
+                        },
+                        "controls": {"A0": {"margin_strength": 0.0, "margin_max": 0.0}},
+                        "checkpoints": [
+                            {
+                                "control": "A0",
+                                "seed": 0,
+                                "checkpoint_sha256": dummy_sha,
+                                "train_git_commit": head,
+                                "train_epochs": 10,
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            with self.assertRaises(LockedConfigValidationError) as ctx_val_ep:
+                validate_locked_config(
+                    locked_path,
+                    dev_decide_sha256=decide_sha,
+                    checkpoint_sha256=dummy_sha,
+                    margin_mode="A0",
+                    seed=0,
+                    margin_strength=0.0,
+                    margin_max=0.0,
+                    train_epochs=None,
+                    train_git_commit=head,
+                    repo_root=ROOT,
+                )
+            self.assertIn("train_epochs", str(ctx_val_ep.exception))
+
+            with self.assertRaises(LockedConfigValidationError) as ctx_val_cm:
+                validate_locked_config(
+                    locked_path,
+                    dev_decide_sha256=decide_sha,
+                    checkpoint_sha256=dummy_sha,
+                    margin_mode="A0",
+                    seed=0,
+                    margin_strength=0.0,
+                    margin_max=0.0,
+                    train_epochs=10,
+                    train_git_commit=None,
+                    repo_root=ROOT,
+                )
+            self.assertIn("train_git_commit", str(ctx_val_cm.exception))
 
 
 class Test3AttributeTableStrictValidation(unittest.TestCase):
@@ -1076,6 +1235,177 @@ class Test6HandCraftedA6AndTextAttributeParser(unittest.TestCase):
         ):
             parsed = parse_caption_attributes(text)
             self.assertIsNone(parsed["gender"], f"Expected None gender for: {text}")
+
+    def test_no_bag_and_no_hat_excluded_from_mutual_exclusion(self):
+        # 1) Vocabulary and ordering are strictly unchanged; parser still outputs no_bag / no_hat
+        self.assertEqual(
+            SLOT_VOCAB["bag"], ("backpack", "hand_shoulder_bag", "both_bags", "no_bag")
+        )
+        self.assertEqual(SLOT_VOCAB["hat"], ("has_hat", "no_hat"))
+        parsed_neg = parse_caption_attributes(
+            "A walker wears a grey coat and is not wearing any visible hat or bag."
+        )
+        self.assertEqual(parsed_neg["bag"], "no_bag")
+        self.assertEqual(parsed_neg["hat"], "no_hat")
+
+        # 2) no_bag has zero mutex against backpack / hand_shoulder_bag / both_bags;
+        #    backpack vs hand_shoulder_bag remains mutually exclusive
+        for other in ("backpack", "hand_shoulder_bag", "both_bags"):
+            self.assertFalse(are_values_mutually_exclusive("bag", "no_bag", other))
+            self.assertFalse(are_values_mutually_exclusive("bag", other, "no_bag"))
+        self.assertTrue(are_values_mutually_exclusive("bag", "backpack", "hand_shoulder_bag"))
+        self.assertTrue(are_values_mutually_exclusive("bag", "hand_shoulder_bag", "backpack"))
+        self.assertFalse(are_values_mutually_exclusive("bag", "both_bags", "backpack"))
+        self.assertFalse(are_values_mutually_exclusive("bag", "both_bags", "hand_shoulder_bag"))
+
+        # 3) no_hat vs has_hat is non-exclusive; hat mutex matrix is all zeros
+        self.assertFalse(are_values_mutually_exclusive("hat", "no_hat", "has_hat"))
+        self.assertFalse(are_values_mutually_exclusive("hat", "has_hat", "no_hat"))
+        mats = build_mutex_matrices()
+        self.assertEqual(mats["hat"], [[0, 0], [0, 0]])
+
+        # 4) Verify A4, A5, A6, A7, A8 all produce 0.0 margin when pairs only differ on no_bag / no_hat
+        captions_neg_only = [
+            "A walker is not wearing any visible hat or bag.",
+            "A walker wears a red cap and carries a backpack.",
+            "A walker wears a blue hat and carries a handbag.",
+            "A walker wears a helmet, carries a backpack, and holds a black bag.",
+        ]
+        fps = [f"G2APS/nb_{i}.jpg" for i in range(4)]
+        img_probs = {}
+        for fp, cap in zip(fps, captions_neg_only):
+            slots = encode_attributes_to_indices(parse_caption_attributes(cap))
+            p_dict = {}
+            for slot in SLOT_NAMES:
+                k = len(SLOT_VOCAB[slot])
+                vec = np.full(k, 0.02 / max(1, k - 1), dtype=np.float32)
+                if slots[slot] >= 0:
+                    vec[slots[slot]] = 0.98
+                else:
+                    vec[:] = 1.0 / k
+                p_dict[slot] = vec
+            img_probs[fp] = p_dict
+        table = AttributeLookupTable(image_prob_by_path=img_probs)
+
+        ids = torch.tensor([0, 1, 2, 3], dtype=torch.long)
+        src = torch.tensor([0, 0, 0, 0], dtype=torch.long)
+        # First check pair (0 vs 1,2,3) has 0 margin for A4, A5, A6, A8 (while pair 1 vs 2 backpack vs handbag > 0)
+        for mode in ("A4", "A5", "A6", "A8"):
+            builder = PairMarginBuilder(mode=mode, strength=0.05, m_max=0.10, attr_table=table)
+            m, _ = builder.build(ids=ids, source_ids=src, captions=captions_neg_only, file_paths=fps)
+            # Row 0 (no_bag, no_hat) and Col 0 must be strictly 0 against all samples
+            self.assertEqual(float(m[0, :].abs().max().item()), 0.0, f"{mode} row 0 non-zero")
+            self.assertEqual(float(m[:, 0].abs().max().item()), 0.0, f"{mode} col 0 non-zero")
+            # Pair (1=backpack, 2=hand_shoulder_bag) remains strictly positive
+            self.assertGreater(float(m[1, 2].item()), 0.0, f"{mode} backpack vs handbag should be > 0")
+            self.assertGreater(float(m[2, 1].item()), 0.0, f"{mode} handbag vs backpack should be > 0")
+
+        # Pure no_bag / no_hat batch (no backpack-vs-handbag pair) must yield all-zero across A4..A8
+        caps_hat_nb = [
+            "A walker is not wearing any visible hat or bag.",
+            "A walker wears a red cap and carries a backpack.",
+            "A walker wears a yellow hat and carries a backpack.",
+        ]
+        fps_hn = fps[:3]
+        img_probs_hn = {fp: img_probs[fp] for fp in fps_hn}
+        # Update entry 2 prob for backpack + hat
+        slots2 = encode_attributes_to_indices(parse_caption_attributes(caps_hat_nb[2]))
+        p2 = {}
+        for slot in SLOT_NAMES:
+            k = len(SLOT_VOCAB[slot])
+            vec = np.full(k, 0.02 / max(1, k - 1), dtype=np.float32)
+            if slots2[slot] >= 0:
+                vec[slots2[slot]] = 0.98
+            else:
+                vec[:] = 1.0 / k
+            p2[slot] = vec
+        img_probs_hn[fps_hn[2]] = p2
+        table_hn = AttributeLookupTable(image_prob_by_path=img_probs_hn)
+        ids3 = torch.tensor([0, 1, 2], dtype=torch.long)
+        src3 = torch.tensor([0, 0, 0], dtype=torch.long)
+        for mode in ("A4", "A5", "A6", "A7", "A8"):
+            builder = PairMarginBuilder(mode=mode, strength=0.05, m_max=0.10, attr_table=table_hn)
+            m, _ = builder.build(ids=ids3, source_ids=src3, captions=caps_hat_nb, file_paths=fps_hn)
+            self.assertEqual(float(m.abs().max().item()), 0.0, f"{mode} should be identically 0")
+
+        # 5) Other slots (upper_color, lower_color, upper_type, lower_type, shoe_color, gender)
+        #    and bag's non-no_bag submatrix match pre-change expectations bit-for-bit
+        self.assertEqual(
+            mats["bag"],
+            [
+                [0, 1, 0, 0],
+                [1, 0, 0, 0],
+                [0, 0, 0, 0],
+                [0, 0, 0, 0],
+            ],
+        )
+        self.assertEqual(mats["upper_type"], [[0, 1, 1], [1, 0, 0], [1, 0, 0]])
+        self.assertEqual(mats["lower_type"], [[0, 1, 1], [1, 0, 1], [1, 1, 0]])
+        self.assertEqual(mats["gender"], [[0, 1], [1, 0]])
+        for color_slot in ("upper_color", "lower_color", "shoe_color"):
+            vocab = SLOT_VOCAB[color_slot]
+            # Verify color mutex matrix is bit-for-bit symmetric with 0 diagonal and exact counts
+            mat = mats[color_slot]
+            self.assertEqual(len(mat), 13)
+            self.assertEqual(sum(sum(row) for row in mat), 13 * 12 - 2 * 19)
+            self.assertEqual(mat[vocab.index("white")][vocab.index("black")], 1)
+            self.assertEqual(mat[vocab.index("navy")][vocab.index("black")], 0)
+
+        # Bitwise verification of A4..A8 outputs on non-bag/non-hat slots against pre-change mutex
+        caps_other = [
+            "A man wears a white long-sleeve shirt, black pants, and white shoes.",
+            "A woman wears a black short-sleeve shirt, blue shorts, and red shoes.",
+            "A man wears a navy jacket, grey pants, and black shoes.",
+        ]
+        fps_other = [f"G2APS/other_{i}.jpg" for i in range(3)]
+        probs_other = {}
+        for fp, cap in zip(fps_other, caps_other):
+            slots = encode_attributes_to_indices(parse_caption_attributes(cap))
+            p_dict = {}
+            for slot in SLOT_NAMES:
+                k = len(SLOT_VOCAB[slot])
+                vec = np.full(k, 0.10 / max(1, k - 1), dtype=np.float32)
+                if slots[slot] >= 0:
+                    vec[slots[slot]] = 0.90
+                else:
+                    vec[:] = 1.0 / k
+                p_dict[slot] = vec
+            probs_other[fp] = p_dict
+        table_other = AttributeLookupTable(image_prob_by_path=probs_other)
+        ids_o = torch.tensor([10, 11, 12], dtype=torch.long)
+        src_o = torch.tensor([0, 0, 0], dtype=torch.long)
+        pre_bag_mutex = torch.tensor(
+            [
+                [0, 1, 0, 1],
+                [1, 0, 0, 1],
+                [0, 0, 0, 1],
+                [1, 1, 1, 0],
+            ],
+            dtype=torch.bool,
+        )
+        pre_hat_mutex = torch.tensor([[0, 1], [1, 0]], dtype=torch.bool)
+        strength_o, m_max_o = 0.02, 0.08
+        for mode in ("A4", "A5", "A6", "A7", "A8"):
+            builder_new = PairMarginBuilder(
+                mode=mode, strength=strength_o, m_max=m_max_o, attr_table=table_other, shuffle_seed=17
+            )
+            builder_pre = PairMarginBuilder(
+                mode=mode, strength=strength_o, m_max=m_max_o, attr_table=table_other, shuffle_seed=17
+            )
+            builder_pre._mutex_cpu["bag"] = pre_bag_mutex.clone()
+            builder_pre._mutex_cpu["hat"] = pre_hat_mutex.clone()
+            got_new, _ = builder_new.build(
+                ids=ids_o, source_ids=src_o, captions=caps_other, file_paths=fps_other
+            )
+            got_pre, _ = builder_pre.build(
+                ids=ids_o, source_ids=src_o, captions=caps_other, file_paths=fps_other
+            )
+            self.assertGreater(float(got_new.max().item()), 0.0, f"{mode} expected positive margin on other slots")
+            self.assertTrue(
+                torch.equal(got_new, got_pre),
+                f"{mode} non-bag/non-hat margin not bitwise equal to pre-change: "
+                f"max_diff={(got_new - got_pre).abs().max().item()}",
+            )
 
     def test_refuses_to_overwrite_existing_or_failed_run_dir(self):
         with tempfile.TemporaryDirectory() as tmp:
